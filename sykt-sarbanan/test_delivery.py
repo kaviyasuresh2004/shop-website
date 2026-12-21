@@ -25,6 +25,8 @@ class DeliveryTests(unittest.TestCase):
   staff=self.client.get('/api/staff').json;self.assertEqual(staff['report']['pending_total'],18500);self.assertEqual(staff['sales'][0]['total'],18500)
   self.assertEqual(self.post('order_status',dict(sale=sale,status='delivered')).status_code,200)
   self.assertEqual(self.post('payment_received',dict(sale=sale)).status_code,200)
+  self.assertEqual(self.client.get('/api/staff').json['report']['sales'],0)
+  self.assertEqual(self.post('order_status',dict(sale=sale,status='completed')).status_code,200)
   self.assertEqual(self.client.get('/api/staff').json['report']['total'],18500);self.assertEqual(self.qty(),28)
   with app.connect() as c:self.assertEqual(c.execute('SELECT total FROM sales WHERE id=?',(sale,)).fetchone()[0],18300)
   self.assertEqual(self.post('delivery_quote',dict(sale=sale,fee_cents=500,customer_confirmed=True)).status_code,400)
