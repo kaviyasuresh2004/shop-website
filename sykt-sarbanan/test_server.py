@@ -30,7 +30,10 @@ class ServerTests(unittest.TestCase):
   self.assertEqual(self.post('user',{'name':'worker','password':'test-worker-123'}).status_code,200)
   self.post('logout',{});self.assertEqual(self.post('login',{'name':'worker','password':'test-worker-123'}).status_code,200)
   self.assertEqual(self.post('product',{'sku':'TEST','name':'Tool','category':'Hand tools','price':100}).status_code,200)
-  for kind,d in [('delete_product',{'product':1}),('user',{'name':'x','password':'test-password-123'}),('import',{'csv':'SKU,Quantity\nDRILL-001,1','reason':'test'}),('transfer',{}),('adjust',{'company':2,'product':1,'delta':1,'reason':'bad'})]:
+  self.assertEqual(self.post('delete_product',{'product':1}).status_code,200)
+  self.assertEqual(self.post('restore_product',{'product':1}).status_code,403)
+  self.assertEqual(self.post('product',{'id':1}).status_code,403)
+  for kind,d in [('user',{'name':'x','password':'test-password-123'}),('import',{'csv':'SKU,Quantity\nDRILL-001,1','reason':'test'}),('transfer',{}),('adjust',{'company':2,'product':1,'delta':1,'reason':'bad'})]:
    self.assertEqual(self.post(kind,d).status_code,400)
   self.assertEqual(self.qty(),30)
  def test_preview_cannot_place_orders(self):

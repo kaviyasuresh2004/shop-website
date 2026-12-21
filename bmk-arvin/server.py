@@ -1,10 +1,12 @@
 """Railway entrypoint. One service/process and persistent volume per shop."""
-import hashlib,hmac,json,os,secrets,sqlite3,time
+import hashlib,hmac,io,json,os,secrets,sqlite3,time
 from collections import defaultdict,deque
 from urllib.parse import urlsplit
-from flask import Flask,request,jsonify,send_from_directory
+from flask import Flask,request,jsonify,send_file,send_from_directory
 import app as domain
 import photos
+import staff_upgrade
+import invoice_reader
 import branding
 import categorisation
 from flask import Response
@@ -90,7 +92,7 @@ def catalog():
  with domain.connect() as c:
   photo_urls=photos.urls(c)
   details=domain.product_details.load_all(c)
-  ids={r['id'] for r in c.execute('SELECT id FROM products') if user or domain.inventory.available(c,r['id'])}
+  ids={r['id'] for r in c.execute('SELECT id FROM products WHERE id NOT IN (SELECT product FROM archived_products)') if user or domain.inventory.available(c,r['id'])}
   return jsonify(logo_url=branding.url(c),shop_slug=domain.CONFIG['slug'],companies=[dict(r) for r in c.execute('SELECT * FROM companies')],products=[dict(r,**details.get(r['id'],{}),photo_url=next(iter(photo_urls.get(r['id'],[])),''),photo_urls=photo_urls.get(r['id'],[])) for r in c.execute('SELECT * FROM products') if r['id'] in ids],stock=[dict(r) for r in c.execute('SELECT * FROM stock') if r['id'] in ids],promotions=[dict(r) for r in c.execute('SELECT * FROM promotions WHERE active=1') if domain.promotion_valid(r)],setup=not bool(c.execute('SELECT 1 FROM users').fetchone()),setupProtected=PRODUCTION,preview=not domain.commerce.load(c,not PREVIEW)['checkout_enabled'],shopDetails=domain.commerce.load(c,not PREVIEW))
 
 @web.get('/api/inventory-audit')
@@ -104,6 +106,17 @@ def inventory_audit():
  response.headers['Content-Disposition']='attachment; filename="'+domain.CONFIG['slug']+'-inventory-audit.json"'
  return response
 
+@web.get('/api/pos-attachment')
+def pos_attachment():
+ user=signed_in()
+ if not user:return jsonify(error='Sign in required'),401
+ with domain.connect() as c:
+  invoice=c.execute('SELECT filename,attachment FROM pos_imports WHERE reference=? AND (? OR actor=?)',
+                    (request.args.get('reference',''),user['role']=='admin',user['name'])).fetchone()
+  if not invoice:return jsonify(error='Invoice not found'),404
+  return send_file(io.BytesIO(invoice['attachment']),mimetype='application/octet-stream',
+                   download_name=invoice['filename'],as_attachment=True)
+
 @web.get('/api/staff')
 def staff():
  user=signed_in()
@@ -112,7 +125,7 @@ def staff():
   report=dict(c.execute("SELECT COUNT(*) AS sales,COALESCE(SUM(s.total+CASE WHEN q.fee IS NOT NULL THEN q.fee-s.delivery ELSE 0 END),0) AS total FROM sales s LEFT JOIN order_details d ON d.sale=s.id LEFT JOIN delivery_confirmations q ON q.sale=s.id WHERE d.sale IS NULL OR d.status IN ('delivered','completed')").fetchone())
   report.update(dict(c.execute("SELECT COUNT(*) AS pending_orders,COALESCE(SUM(s.total+CASE WHEN q.fee IS NOT NULL THEN q.fee-s.delivery ELSE 0 END),0) AS pending_total FROM sales s JOIN order_details d ON d.sale=s.id LEFT JOIN delivery_confirmations q ON q.sale=s.id WHERE d.channel='online' AND d.status NOT IN ('delivered','completed')").fetchone()))
   accounts=[dict(r) for r in c.execute('SELECT name,role,company FROM users ORDER BY role,name')] if user['role']=='admin' else []
-  return jsonify(enquiries=[dict(r) for r in c.execute('SELECT b.*,c.email FROM bulk_enquiries b JOIN customers c ON c.id=b.customer ORDER BY b.id DESC LIMIT 500')],inventory_source=[dict(r) for r in c.execute('SELECT * FROM inventory_source')],user=user,accounts=accounts,sales=domain.delivery.adjust(c,[dict(r) for r in c.execute('SELECT * FROM sales ORDER BY id DESC')]),orders=domain.delivery.adjust(c,[dict(r) for r in c.execute("SELECT d.*,COALESCE(l.map_url,'') AS map_url,COALESCE(l.notes,'') AS delivery_notes,COALESCE(p.method,'manual') AS payment_method,COALESCE(p.status,'unrecorded') AS payment_status FROM order_details d LEFT JOIN order_payments p ON p.sale=d.sale LEFT JOIN delivery_locations l ON l.sale=d.sale ORDER BY d.sale DESC")],key='sale'),audit=[dict(r) for r in c.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 100')] if user['role']=='admin' else [],promotions=[dict(r) for r in c.execute('SELECT * FROM promotions ORDER BY id DESC')],report=report)
+  return jsonify(photo_activity=[dict(r) for r in c.execute("SELECT actor,COUNT(*) AS uploads FROM audit WHERE action='product photo updated' AND created>=datetime('now','+8 hours','start of day','-8 hours') AND (? OR actor=?) GROUP BY actor ORDER BY uploads DESC",(user['role']=='admin',user['name']))],permissions=staff_upgrade.rights(c,user),worker_permissions={r['name']:staff_upgrade.rights(c,r) for r in accounts if r['role']=='worker'},archived=[dict(r) for r in c.execute('SELECT p.id,p.sku,p.name FROM products p JOIN archived_products a ON a.product=p.id ORDER BY p.name')] if user['role']=='admin' else [],pos_history=[dict(r) for r in c.execute('SELECT reference,invoice_date,actor,filename,created FROM pos_imports WHERE ? OR actor=? ORDER BY created DESC LIMIT 100',(user['role']=='admin',user['name']))],enquiries=[dict(r) for r in c.execute('SELECT b.*,c.email FROM bulk_enquiries b JOIN customers c ON c.id=b.customer ORDER BY b.id DESC LIMIT 500')],inventory_source=[dict(r) for r in c.execute('SELECT * FROM inventory_source')],user=user,accounts=accounts,sales=domain.delivery.adjust(c,[dict(r) for r in c.execute('SELECT * FROM sales ORDER BY id DESC')]),orders=domain.delivery.adjust(c,[dict(r) for r in c.execute("SELECT d.*,COALESCE(l.map_url,'') AS map_url,COALESCE(l.notes,'') AS delivery_notes,COALESCE(p.method,'manual') AS payment_method,COALESCE(p.status,'unrecorded') AS payment_status FROM order_details d LEFT JOIN order_payments p ON p.sale=d.sale LEFT JOIN delivery_locations l ON l.sale=d.sale ORDER BY d.sale DESC")],key='sale'),audit=[dict(r) for r in c.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 100')] if user['role']=='admin' else [],promotions=[dict(r) for r in c.execute('SELECT * FROM promotions ORDER BY id DESC')],report=report)
 
 @web.post('/api/<kind>')
 def action(kind):
@@ -154,6 +167,27 @@ def action(kind):
    return jsonify(domain.operation({'name':customer['email'],'role':'customer','company':1},kind,d,customer_id=customer['id']))
   user=signed_in()
   if not user: return jsonify(error='Sign in required'),401
+  if kind=='pos-read':
+   if rate_limited('pos-read',8):return jsonify(error='Too many scans. Try again in a minute.'),429
+   try:
+    _, raw, extension=staff_upgrade.attachment(d)
+    if extension=='csv':raise ValueError('Use Preview deductions for a CSV file.')
+    rows=invoice_reader.extract(invoice_reader.ocr(raw,extension))
+    with domain.connect() as c:
+     for row in rows:row['candidates']=invoice_reader.candidates(c,row['description'])
+    return jsonify(rows=rows)
+   except ValueError as e:
+    return jsonify(error=str(e)),400
+  if kind in ('worker-permissions','pos-preview','pos-apply'):
+   try:
+    with domain.LOCK,domain.connect() as c:
+     if kind!='pos-preview':c.execute('BEGIN IMMEDIATE')
+     if kind=='worker-permissions':
+      staff_upgrade.save_rights(c,domain,user,d)
+      return jsonify(ok=True)
+     return jsonify(staff_upgrade.pos(c,domain,user,d,kind=='pos-apply'))
+   except ValueError as e:
+    return jsonify(error=str(e)),400
   if kind=='company-logo':
    if user['role']!='admin':return jsonify(error='Administrator access required'),403
    return jsonify(branding.save(domain,user,d))
@@ -173,6 +207,7 @@ def action(kind):
    price=domain.integer(d['price']);product=domain.integer(d['product'])
    if not 0<=price<=100000000:raise ValueError('Invalid selling price')
    with domain.LOCK,domain.connect() as c:
+    staff_upgrade.require(c,user,'price')
     old=c.execute('SELECT price FROM products WHERE id=?',(product,)).fetchone()
     if not old:raise ValueError('Unknown product')
     c.execute('UPDATE products SET price=? WHERE id=?',(price,product))
@@ -195,6 +230,8 @@ def action(kind):
   if kind=='manage_user':
    with domain.connect() as c: c.execute('DELETE FROM web_sessions WHERE username=?',(result['name'],))
   return jsonify(result)
+ except PermissionError as e:
+  return jsonify(error=str(e)),403
  except domain.shopping.ReviewRequired:
   return jsonify(error='Prices changed. Review your order and try again.'),409
  except (ValueError,KeyError,TypeError,AttributeError,OverflowError,sqlite3.IntegrityError):

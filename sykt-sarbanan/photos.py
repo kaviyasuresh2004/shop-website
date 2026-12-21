@@ -30,13 +30,16 @@ def save(domain,user,d):
  with domain.LOCK,domain.connect() as c:
   if not c.execute('SELECT 1 FROM products WHERE id=?',(product,)).fetchone(): raise ValueError('Unknown product')
   exists=c.execute('SELECT 1 FROM product_gallery WHERE product=? AND digest=?',(product,digest)).fetchone()
+  if action=='add' and exists:
+   return {'ok':True,'duplicate':True,'photo_url':f'/product-photos/{product}/{digest}.jpg'}
+  shared=bool(c.execute('SELECT 1 FROM product_gallery WHERE digest=? AND product<>?',(digest,product)).fetchone())
   if action=='replace':c.execute('DELETE FROM product_gallery WHERE product=?',(product,))
   count=c.execute('SELECT COUNT(*) FROM product_gallery WHERE product=?',(product,)).fetchone()[0]
   if action=='add' and not exists and count>=6:raise ValueError('Maximum six photos')
   position=c.execute('SELECT COALESCE(MAX(position),-1)+1 FROM product_gallery WHERE product=?',(product,)).fetchone()[0]
   c.execute('INSERT OR IGNORE INTO product_gallery VALUES (?,?,?,?)',(product,digest,content,position))
   domain.audit(c,user['name'],'product photo updated',{'product':product})
- return {'ok':True,'photo_url':f'/product-photos/{product}/{digest}.jpg'}
+ return {'ok':True,'shared':shared,'photo_url':f'/product-photos/{product}/{digest}.jpg'}
 
 def urls(c):
  result={}

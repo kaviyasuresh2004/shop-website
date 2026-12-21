@@ -1,4 +1,8 @@
 {
+  "staffDuplicatePhoto": "{count} gambar pendua dilangkau.",
+  "staffSharedPhoto": "{count} gambar turut digunakan pada produk lain.",
+  "archiveStaffProduct": "Arkibkan produk",
+  "confirmArchiveStaffProduct": "Arkibkan produk ini dan sembunyikannya daripada kedai? Pemilik boleh memulihkannya.",
   "announcement": "Keperluan perkakasan. Penghantaran ke seluruh Brunei.",
   "staffLogin": "Log masuk kakitangan",
   "brandSub": "PERKAKASAN · BRUNEI",

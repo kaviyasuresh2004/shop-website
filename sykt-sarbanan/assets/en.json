@@ -1,4 +1,8 @@
 {
+  "staffDuplicatePhoto": "{count} duplicate photos skipped.",
+  "staffSharedPhoto": "{count} photos also appear on other products.",
+  "archiveStaffProduct": "Archive product",
+  "confirmArchiveStaffProduct": "Archive this product and hide it from the store? The owner can restore it.",
   "announcement": "Hardware essentials. Delivery across Brunei.",
   "staffLogin": "Staff login",
   "brandSub": "HARDWARE · BRUNEI",

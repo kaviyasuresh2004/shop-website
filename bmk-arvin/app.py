@@ -2,6 +2,7 @@ import mimetypes
 import commerce
 import delivery
 import inventory
+import staff_upgrade
 import product_details
 import shopping
 import phone_verification
@@ -49,6 +50,7 @@ def init():
   commerce.initialize(c)
   delivery.initialize(c)
   inventory.initialize(c)
+  staff_upgrade.initialize(c)
   product_details.initialize(c)
   shopping.initialize(c)
   phone_verification.initialize(c)
@@ -84,6 +86,8 @@ def operation(user,kind,d,*,customer_id=None):
   company=integer(d.get('company',1))
   if company!=1: raise ValueError('Unknown company')
   if user['role']!='admin' and company!=user['company']: raise ValueError('Worker may only manage assigned company')
+  if kind in ('adjust','sale'):
+   staff_upgrade.require(c,user,'stock')
   if kind=='adjust':
    product=integer(d['product']); delta=integer(d['delta']); reason=d.get('reason','').strip()
    if not reason: raise ValueError('Adjustment reason required')
@@ -133,7 +137,10 @@ def operation(user,kind,d,*,customer_id=None):
    if request_key: c.execute('INSERT INTO order_requests VALUES (?,?,?)',(request_key,fingerprint,json.dumps(result)))
    audit(c,user['name'],'order received' if kind=='order' else 'completed sale',{'sale':sale,'company':company,'zone':zone}); return result
   elif kind=='product':
+   if d.get('id') and user['role']!='admin': raise PermissionError('Owner access required to edit existing product identity.')
+   staff_upgrade.require(c,user,'create')
    sku=d['sku'].strip(); name=d['name'].strip(); category=d['category'].strip(); price=integer(d['price'])
+   if price and not staff_upgrade.rights(c,user)['price']: raise PermissionError('Your owner has disabled selling price changes.')
    if not sku or not name or not category or price<0 or price>100000000 or len(sku)>100 or len(name)>200 or len(category)>100: raise ValueError('Product fields and nonnegative price required')
    if d.get('id'):
     if c.execute('UPDATE products SET sku=?,name=?,category=?,price=? WHERE id=?',(sku,name,category,price,integer(d['id']))).rowcount!=1: raise ValueError('Unknown product')
@@ -142,10 +149,9 @@ def operation(user,kind,d,*,customer_id=None):
     c.execute('INSERT INTO stock VALUES (1,?,0)',(pid,))
    audit(c,user['name'],'product saved',{'sku':sku})
   elif kind=='delete_product':
-   if user['role']!='admin': raise ValueError('Only admin can delete products')
-   pid=integer(d['product'])
-   c.execute('DELETE FROM promotions WHERE product=?',(pid,)); c.execute('DELETE FROM stock WHERE id=?',(pid,)); c.execute('DELETE FROM products WHERE id=?',(pid,))
-   audit(c,user['name'],'product deleted',{'product':pid})
+   staff_upgrade.archive(c,__import__(__name__),user,integer(d['product']))
+  elif kind=='restore_product':
+   staff_upgrade.archive(c,__import__(__name__),user,integer(d['product']),restore=True)
   elif kind=='delivery_quote':
    return delivery.confirm(__import__(__name__),c,user,d)
   elif kind=='payment_received':
@@ -267,6 +273,7 @@ class Handler(BaseHTTPRequestHandler):
      if SESSIONS[token] is u: del SESSIONS[token]
     return self.respond({'ok':True})
    self.respond(operation(u,kind,d))
+  except PermissionError as e: self.respond({'error':str(e)},403)
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError) as e: self.respond({'error':str(e)},400)
 if __name__=='__main__':
  from server import serve

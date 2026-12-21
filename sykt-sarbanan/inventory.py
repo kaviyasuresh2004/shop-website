@@ -6,7 +6,7 @@ def initialize(c):
  c.execute('CREATE TABLE IF NOT EXISTS catalogue_imports(digest TEXT PRIMARY KEY,result TEXT)')
 
 def available(c,pid):
- return bool(c.execute('SELECT 1 FROM products p JOIN stock s ON s.id=p.id LEFT JOIN inventory_source i ON i.product=p.id WHERE p.id=? AND p.price>0 AND s.company=1 AND s.qty>0 AND COALESCE(i.hold,0)=0',(pid,)).fetchone())
+ return bool(c.execute('SELECT 1 FROM products p JOIN stock s ON s.id=p.id LEFT JOIN inventory_source i ON i.product=p.id WHERE p.id=? AND NOT EXISTS (SELECT 1 FROM archived_products a WHERE a.product=p.id) AND p.price>0 AND s.company=1 AND s.qty>0 AND COALESCE(i.hold,0)=0',(pid,)).fetchone())
 
 def import_catalogue(domain,user,d):
  if user['role']!='admin':raise ValueError('Administrator required')

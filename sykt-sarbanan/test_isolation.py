@@ -12,7 +12,7 @@ class IsolationTests(unittest.TestCase):
   with app.connect() as c: return c.execute('SELECT qty FROM stock WHERE id=1').fetchone()[0]
  def test_separate_inventory_prices_accounts(self):
   app.operation(self.worker,'adjust',{'product':1,'delta':-2,'reason':'count'})
-  app.operation(self.worker,'product',{'id':1,'sku':'DRILL-001','name':'Drill','category':'Power tools','price':100})
+  app.operation(self.admin,'product',{'id':1,'sku':'DRILL-001','name':'Drill','category':'Power tools','price':100})
   app.operation(self.admin,'user',{'name':'only-bmk','password':'test-password-123'})
   self.assertEqual(self.quantity(self.a),28); self.assertEqual(self.quantity(self.b),30)
   with app.connect() as c:
@@ -24,7 +24,12 @@ class IsolationTests(unittest.TestCase):
    with self.assertRaises(ValueError): app.operation(actor,'transfer',{'product':1,'qty':1,'reason':'bad'})
  def test_worker_permissions(self):
   app.operation(self.worker,'product',{'sku':'NEW','name':'New','category':'Hand tools','price':120})
-  with self.assertRaises(ValueError): app.operation(self.worker,'delete_product',{'product':1})
+  app.operation(self.worker,'delete_product',{'product':1})
+  with app.connect() as c:
+   self.assertTrue(c.execute('SELECT 1 FROM archived_products WHERE product=1').fetchone())
+   self.assertTrue(c.execute('SELECT 1 FROM products WHERE id=1').fetchone())
+  with self.assertRaises(PermissionError): app.operation(self.worker,'restore_product',{'product':1})
+  app.operation(self.admin,'restore_product',{'product':1})
   with self.assertRaises(ValueError): app.operation(self.worker,'user',{'name':'bad','password':'test-password-123'})
  def test_order_atomic_and_report_details(self):
   with self.assertRaises(ValueError): app.operation(self.worker,'order',{'customer':'Test','items':[{'product':1,'qty':1},{'product':2,'qty':999}]})
