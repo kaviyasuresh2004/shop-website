@@ -304,10 +304,12 @@
     } catch (error) { show(error.message); }
   };
   archiveForm.querySelector('button').dataset.t = 'archiveStaffProduct';
-  for (const [id, view] of [['shopSettingsJump','settings'],['workerManagementLink','employees']]) {
-    const link = byId(id);
-    if (link) link.onclick = event => {event.preventDefault();navigate(view);};
-  }
+  workspace.addEventListener('click', event => {
+    const link = event.target.closest('#shopSettingsJump, #workerManagementLink');
+    if (!link) return;
+    event.preventDefault();
+    navigate(link.id === 'shopSettingsJump' ? 'settings' : 'employees');
+  });
   window.addEventListener('popstate',update);
   window.addEventListener('staff-workspace-rendered',update);
 })();
