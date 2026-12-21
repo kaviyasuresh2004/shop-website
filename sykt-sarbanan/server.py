@@ -92,7 +92,7 @@ def catalog():
  with domain.connect() as c:
   photo_urls=photos.urls(c)
   details=domain.product_details.load_all(c)
-  ids={r['id'] for r in c.execute('SELECT id FROM products WHERE id NOT IN (SELECT product FROM archived_products)') if user or domain.inventory.available(c,r['id'])}
+  ids={r['id'] for r in c.execute('SELECT id FROM products WHERE id NOT IN (SELECT product FROM archived_products)') if user or (r['id'] in photo_urls and domain.inventory.available(c,r['id']))}
   return jsonify(logo_url=branding.url(c),shop_slug=domain.CONFIG['slug'],companies=[dict(r) for r in c.execute('SELECT * FROM companies')],products=[dict(r,**details.get(r['id'],{}),photo_url=next(iter(photo_urls.get(r['id'],[])),''),photo_urls=photo_urls.get(r['id'],[])) for r in c.execute('SELECT * FROM products') if r['id'] in ids],stock=[dict(r) for r in c.execute('SELECT * FROM stock') if r['id'] in ids],promotions=[dict(r) for r in c.execute('SELECT * FROM promotions WHERE active=1') if domain.promotion_valid(r)],setup=not bool(c.execute('SELECT 1 FROM users').fetchone()),setupProtected=PRODUCTION,preview=not domain.commerce.load(c,not PREVIEW)['checkout_enabled'],shopDetails=domain.commerce.load(c,not PREVIEW))
 
 @web.get('/api/inventory-audit')
