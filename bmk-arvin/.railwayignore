@@ -9,3 +9,6 @@ __pycache__/
 .env.*
 test-results/
 .git/
+
+!invoice_reader.py
+!staff_upgrade.py

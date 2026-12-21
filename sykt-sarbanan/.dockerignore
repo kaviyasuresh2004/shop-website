@@ -25,3 +25,6 @@
 
 !delivery.py
 !product_details.py
+
+!invoice_reader.py
+!staff_upgrade.py
