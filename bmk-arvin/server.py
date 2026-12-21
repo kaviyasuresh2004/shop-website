@@ -77,6 +77,7 @@ def headers(response):
 
 @web.get('/')
 def home(): return send_from_directory(domain.ROOT,'index.html')
+@web.get('/staff/orders')
 @web.get('/staff')
 def staff_page(): return send_from_directory(domain.ROOT,'staff.html')
 @web.get('/assets/<path:filename>')

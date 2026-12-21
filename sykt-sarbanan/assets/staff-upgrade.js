@@ -15,7 +15,7 @@
     ['products', 'Products & prices', 'Produk & harga', [panels('#product'), panels('#sellingPriceForm'), panels('#productDetailsForm'), panels('#categoryForm'), archivePanel]],
     ['stock', 'Stock', 'Stok', [panels('#adjust')]],
     ['invoices', 'Tally invoices', 'Invois Tally', [invoices]],
-    ['orders', 'Online orders', 'Pesanan dalam talian', [panels('#orders'), panels('#bulkRequests')]],
+    ['orders', 'Customer orders', 'Pesanan pelanggan', [panels('#orders'), panels('#bulkRequests')]],
     ['sales', 'Sales', 'Jualan', [panels('#sale'), panels('#sales'), panels('#promotion')]],
     ['employees', 'Employees', 'Pekerja', [accounts, panels('#user')], true],
     ['settings', 'Settings & backups', 'Tetapan & sandaran', [byId('shopSettingsPanel'), panels('#catalogueImportForm'), panels('#import')], true],
@@ -35,7 +35,9 @@
 
   function navigate(view) {
     const url = new URL(location.href);
-    url.searchParams.set('view',view);
+    url.pathname = view === 'orders' ? '/staff/orders' : '/staff';
+    if (view === 'orders') url.searchParams.delete('view');
+    else url.searchParams.set('view',view);
     url.hash = '';
     history.pushState(null,'',url);
     update();
@@ -56,12 +58,12 @@
   function update() {
     if (!staff) return;
     const owner = staff.user.role === 'admin';
-    const wanted = new URL(location.href).searchParams.get('view') || 'overview';
+    const wanted = location.pathname === '/staff/orders' ? 'orders' : new URL(location.href).searchParams.get('view') || 'overview';
     const available = viewGroups.filter(([key,,,,ownerOnly]) => !ownerOnly || owner);
     const view = available.some(([key]) => key === wanted) ? wanted : 'overview';
     nav.replaceChildren(...available.map(([key,en,ms]) => {
       const a = document.createElement('a');
-      a.href = '?view='+key;
+      a.href = key === 'orders' ? '/staff/orders' : '/staff?view='+key;
       a.textContent = I18n.language === 'ms' ? ms : en;
       if (key === view) a.setAttribute('aria-current','page');
       a.onclick = event => {
